@@ -198,6 +198,21 @@ fn detach(cmd: &mut Command) {
     let _ = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn();
 }
 
+/// tipo MIME de una imagen que las apps aceptan pegar; None si no es imagen
+fn image_mime(p: &std::path::Path) -> Option<&'static str> {
+    let ext = p.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        "avif" => "image/avif",
+        "svg" => "image/svg+xml",
+        _ => return None,
+    })
+}
+
 fn trunc(s: &str, w: usize) -> String {
     if s.width() <= w {
         return s.to_string();
@@ -675,6 +690,48 @@ impl App {
         }
     }
 
+    /// una sola imagen → la imagen misma al portapapeles (se pega en Discord,
+    /// el navegador, GIMP); lo demás sigue copiando rutas
+    fn copy_targets(&mut self) {
+        let t = self.targets();
+        if let [p] = t.as_slice() {
+            if let Some(mime) = image_mime(p) {
+                // Discord (y Electron en general) solo pega image/png: lo demás
+                // pasa por magick; sin magick se copia en su formato
+                let png = (mime != "image/png")
+                    .then(|| Command::new("magick").arg(format!("{}[0]", p.display())).arg("png:-").stderr(Stdio::null()).output().ok())
+                    .flatten()
+                    .filter(|o| o.status.success() && !o.stdout.is_empty())
+                    .map(|o| o.stdout);
+                let ok = if let Some(bytes) = png {
+                    Command::new("wl-copy").args(["--type", "image/png"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().and_then(|mut c| {
+                        if let Some(mut i) = c.stdin.take() {
+                            i.write_all(&bytes)?;
+                        }
+                        c.wait()
+                    })
+                } else {
+                    let file = match std::fs::File::open(p) {
+                        Ok(f) => f,
+                        Err(e) => return self.warn(format!("{}: {e}", l("No se pudo abrir", "Couldn't open"))),
+                    };
+                    Command::new("wl-copy").args(["--type", mime]).stdin(file).stdout(Stdio::null()).stderr(Stdio::null()).status()
+                };
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                match ok {
+                    Ok(s) if s.success() => self.say(format!("{} {}", l("Imagen copiada:", "Image copied:"), trunc(&name, 60))),
+                    Ok(_) => self.warn(l("wl-copy falló", "wl-copy failed")),
+                    Err(_) => self.warn(l("Falta wl-clipboard", "wl-clipboard is missing")),
+                }
+                return;
+            }
+        }
+        if !t.is_empty() {
+            let s: Vec<String> = t.iter().map(|p| p.display().to_string()).collect();
+            self.copy_to_clipboard(s.join("\n"));
+        }
+    }
+
     fn goto(&mut self, c: char) {
         let home = files::home();
         let dir = match c {
@@ -988,12 +1045,7 @@ impl App {
                 self.rev = !self.rev;
                 self.reload();
             }
-            KeyCode::Char('c') => {
-                let t: Vec<String> = self.targets().iter().map(|p| p.display().to_string()).collect();
-                if !t.is_empty() {
-                    self.copy_to_clipboard(t.join("\n"));
-                }
-            }
+            KeyCode::Char('c') => self.copy_targets(),
             KeyCode::Char('C') => self.copy_to_clipboard(self.cwd.display().to_string()),
             KeyCode::Char('J') => self.pv_scroll += 5,
             KeyCode::Char('K') => self.pv_scroll = self.pv_scroll.saturating_sub(5),

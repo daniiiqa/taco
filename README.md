@@ -34,7 +34,7 @@ taco --cwd-file F    al salir con q escribe en F dónde quedó (para hacer cd)
 | `M` | memorias USB y discos externos: montar y abrir, desmontar (`u`), expulsar (`e`) |
 | `.` · `s` · `S` | ocultos sí/no · cambiar orden (nombre, fecha, tamaño, tipo) · al revés |
 | `J` `K` | mover la vista previa |
-| `c` · `C` | copiar la ruta · la de la carpeta |
+| `c` · `C` | copiar la ruta (una imagen sola se copia como imagen) · la de la carpeta |
 | `!` | una terminal aquí (`exit` para volver) |
 | `X` | descomprimir: eliges a dónde (escribiendo o, con `ctrl+o`, navegando) y el nombre de la carpeta |
 | `Z` | comprimir lo marcado en un solo archivo: eliges a dónde, el nombre y, con `ctrl+f`, el formato (zip, tar.zst, tar.gz, tar.xz, 7z, tar) |
